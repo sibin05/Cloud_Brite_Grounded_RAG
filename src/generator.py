@@ -1,5 +1,6 @@
 from typing import Dict, Any, List, Optional
 from src.llm_client import LLMClient
+from src.citation_validator import CitationValidator
 
 
 class GroundedAnswerGenerator:
@@ -20,8 +21,9 @@ class GroundedAnswerGenerator:
         "6. Never output a citation or clause without applying it — a clause with no stated relevance should not appear in the answer."
     )
 
-    def __init__(self, llm_client: Optional[LLMClient] = None):
+    def __init__(self, llm_client: Optional[LLMClient] = None, corpus_chunks: Optional[List[Dict[str, Any]]] = None):
         self.llm_client = llm_client or LLMClient()
+        self.citation_validator = CitationValidator(corpus_chunks) if corpus_chunks else None
 
     def generate(self, query: str, verification: Dict[str, Any]) -> Dict[str, Any]:
         """
@@ -60,12 +62,14 @@ class GroundedAnswerGenerator:
             citations = [c["clause_id"] for c in conflicts]
             citation_scores = {c["clause_id"]: c.get("score", 0.0) for c in conflicts}
             
+            evidence = "\n\n".join(
+                f"- §{chunk['clause_id']} ({chunk.get('heading', '')}): {chunk['text'].strip()}"
+                for chunk in conflicts
+            )
             answer_text = (
                 f"[REFUSAL: Policy Contradiction Detected (Claim Date: {claim_date or 'Pre-1 March 2026'})]\n\n"
-                "For claims prior to 1 March 2026, the manual contains an internal conflict regarding reporting deadlines:\n\n"
-                "- §4.3.2 (Recipient obligations): Mandates that recipients must report changes within 10 calendar days.\n"
-                "- §9.1.4 (Establishing an overpayment): States that no overpayment shall be established if reported within 30 calendar days.\n\n"
-                "Because these two provisions specify conflicting timelines (10 days vs 30 days), the system declines to pick one number silently."
+                "The manual contains conflicting reporting provisions, so the system cannot make a definitive determination.\n\n"
+                f"Relevant clauses:\n{evidence}"
             )
             return {
                 "query": query,
@@ -83,10 +87,12 @@ class GroundedAnswerGenerator:
             citations = [c["clause_id"] for c in supporting]
             citation_scores = {c["clause_id"]: c.get("score", 0.0) for c in supporting}
             
+            source_text = supporting[0]["text"].strip() if supporting else ""
             answer_text = (
                 "[REFUSAL: Incomplete / Dangling Policy Reference]\n\n"
-                "The manual mentions full-time students in §7.1.3, stating that full-time higher education students are excluded from general assistance unless they satisfy the student exemption criteria set forth in §5.4.\n\n"
-                "However, §5.4 ('Households including a person in receipt of a care allowance') deals exclusively with care allowances and dependent support disregards, and does not contain student exemption rules. Consequently, the manual does not settle student eligibility criteria."
+                "The retrieved clause does not provide the referenced student exemption criteria. "
+                "The manual therefore does not settle this eligibility question.\n\n"
+                f"Relevant clause:\n- §{supporting[0]['clause_id']}: {source_text}"
             )
             return {
                 "query": query,
@@ -113,28 +119,34 @@ class GroundedAnswerGenerator:
                 "routing": verification.get("routing", "Consult a Senior Policy Supervisor under §12.0.1 or contact the State Department of Human Services.")
             }
 
-        # 4. Construct Grounded LLM Answer for Supported Queries
+        if status in ("insufficient_evidence",):
+            return {
+                "query": query,
+                "decision": "REFUSE_INSUFFICIENT_EVIDENCE",
+                "claim_date": claim_date,
+                "answer_text": "[REFUSAL: Insufficient Evidence]\n\nThe policy manual does not provide enough directly applicable information to determine this question.",
+                "citations": [],
+                "citation_scores": {},
+                "routing": verification.get("routing", "Refer this matter to the appropriate policy/casework supervisor.")
+            }
+
+        # 4. Construct an answer from exact retrieved source text. The optional LLM
+        # is intentionally not authoritative and is not used for policy facts.
         supporting_chunks = verification.get("supporting_chunks", [])
         citations = [c["clause_id"] for c in supporting_chunks]
         citation_scores = {c["clause_id"]: c.get("score", 0.0) for c in supporting_chunks}
-        
-        formatted_chunks = "\n---\n".join([f"Clause §{c['clause_id']} ({c['heading']}) [Effective: {c.get('effective_date', '2025-12-31')}]:\n{c['text']}" for c in supporting_chunks])
-        
-        llm_prompt = (
-            f"Claim Date Being Asked About: {claim_date or 'UNSPECIFIED'}\n"
-            f"Question: {query}\n\n"
-            f"Retrieved clauses:\n{formatted_chunks}\n\n"
-            "Answer:"
-        )
-        
-        llm_response = self.llm_client.call_gemini(
-            prompt=llm_prompt,
-            system_instruction=self.SYSTEM_INSTRUCTION,
-            force_llm_synth=True,
-            claim_date=claim_date
-        )
+        if self.citation_validator:
+            citation_check = self.citation_validator.validate(citations, supporting_chunks)
+            if not citation_check["valid"]:
+                return {
+                    "query": query, "decision": "REFUSE_CITATION_VALIDATION",
+                    "claim_date": claim_date,
+                    "answer_text": "[REFUSAL: Citation Validation Failed]\n\nThe system could not verify that the proposed answer citations are real, retrieved policy clauses.",
+                    "citations": [], "citation_scores": {},
+                    "routing": "Refer this matter to a Senior Policy Supervisor under §12.0.1."
+                }
 
-        answer_text = llm_response.strip() if llm_response else self._fallback_answer(supporting_chunks)
+        answer_text = self._fallback_answer(supporting_chunks)
 
         return {
             "query": query,

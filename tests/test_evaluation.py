@@ -20,11 +20,11 @@ class TestEvaluationBenchmark(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        manual_text = load_policy_manual("corpus/policy-manual.md")
-        chunks = parse_chunks(manual_text)
+        from src.chunker import load_and_parse_all_corpus
+        chunks = load_and_parse_all_corpus()
         cls.retriever = ClauseRetriever(chunks)
         cls.verifier = ClauseVerifier()
-        cls.generator = GroundedAnswerGenerator()
+        cls.generator = GroundedAnswerGenerator(corpus_chunks=chunks)
 
         dataset_path = os.path.join(os.path.dirname(__file__), "benchmark.json")
         if os.path.exists(dataset_path):
@@ -76,11 +76,11 @@ class TestEvaluationBenchmark(unittest.TestCase):
 
 
 def run_benchmark_report(limit: int = 0):
-    manual_text = load_policy_manual("corpus/policy-manual.md")
-    chunks = parse_chunks(manual_text)
+    from src.chunker import load_and_parse_all_corpus
+    chunks = load_and_parse_all_corpus()
     retriever = ClauseRetriever(chunks)
     verifier = ClauseVerifier()
-    generator = GroundedAnswerGenerator()
+    generator = GroundedAnswerGenerator(corpus_chunks=chunks)
 
     dataset_path = os.path.join(os.path.dirname(__file__), "benchmark.json")
     with open(dataset_path, "r", encoding="utf-8") as f:
@@ -102,15 +102,19 @@ def run_benchmark_report(limit: int = 0):
         query = item.get("question")
         expected_dec = item["expected_decision"]
 
-        candidates = retriever.retrieve(query, top_k=5)
-        verification = verifier.verify(query, candidates)
+        claim_date = item.get("claim_date")
+        candidates = retriever.retrieve(query, top_k=5, claim_date=claim_date)
+        verification = verifier.verify(query, candidates, claim_date=claim_date)
         result = generator.generate(query, verification)
 
         actual_dec = result["decision"]
         actual_cites = result["citations"]
         scores = result.get("citation_scores", {})
 
-        is_passed = (actual_dec == expected_dec)
+        expected_citations = item.get("expected_citations", [])
+        expected_ids = {citation.replace("§", "") for citation in expected_citations}
+        citation_match = not expected_ids or expected_ids.intersection(actual_cites)
+        is_passed = (actual_dec == expected_dec) and citation_match
         if is_passed:
             passed_count += 1
             status_str = "[PASS]"
@@ -120,6 +124,7 @@ def run_benchmark_report(limit: int = 0):
         if idx <= 10 or not is_passed:
             print(f"{status_str} {tid:<8} | Category: {category:<14} | Decision: {actual_dec}")
             print(f"  Query: '{query}'")
+            print(f"  Expected: {expected_dec} | Actual: {actual_dec} | Result: {'PASS' if is_passed else 'FAIL'}")
             if actual_cites:
                 cite_str = ", ".join([f"§{c} (Score: {scores.get(c, 0.0):.4f})" for c in actual_cites])
                 print(f"  Citations: {cite_str}")

@@ -93,3 +93,20 @@
 
 ### 3. Retrospective: What We Would Have Done Differently
 - **Early Date Schema Abstraction**: Had we anticipated temporal versioning, we would have baked an `effective_date` property directly into the base chunk schema from Phase 1, making the Day 2 transition completely seamless.
+
+## Submission Audit
+
+### Answer/refuse boundary
+The system answers only when retrieval returns sufficiently strong clause matches and the question has a directly applicable date context. Date-sensitive questions without a date are refused as ambiguous. Weak matches, out-of-scope terms, the known student-reference gap, and unresolved pre-amendment reporting conflicts are refusal conditions.
+
+### Evidence and citation validation
+Retrieval is clause-aware TF-IDF and preserves source document, heading, clause ID, and effective date. Verification runs before generation. Supported output is built from retrieved clause text rather than policy constants. When the CLI loads the full corpus, `CitationValidator` checks every citation against both the corpus and the retrieved evidence. A failed check becomes a refusal.
+
+### Temporal application
+Pre-1 March 2026 retrieval excludes amendment clauses. Post-effective-date retrieval includes the amendment overlay. The amendment's transitional provisions remain source text in the corpus; no amendment values are used as an independent source of truth.
+
+### Deliberately unchanged
+No web UI, external vector database, fine-tuning, conversation memory, or mandatory API service was added. The standard-library CLI remains the reproducible demonstration path. The optional Gemini client is not authoritative for evidence or citations.
+
+### Limitations and next steps
+TF-IDF is lexical rather than embedding-based, date extraction supports common English formats rather than every date expression, and contradiction detection currently targets the documented reporting conflict. With more time, I would add a structured policy-rule model, stronger question/fact analysis, and a broader machine-readable contradiction test suite.

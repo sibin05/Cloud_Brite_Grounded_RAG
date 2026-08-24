@@ -14,11 +14,40 @@ The system supports **temporal versioning** around the key policy boundary date:
 
 2. **Running WITHOUT a Claim Date (Unspecified Date)**:
    - When no date is provided and no date is detected in the query text, the system **never silently guesses** or defaults to today's date.
-   - It performs **Dual-Temporal Branching**: surfacing both **Option A (Before 1 March 2026)** and **Option B (On or after 1 March 2026)** side-by-side with full clause citations, asking the user/caseworker to clarify the claim date.
+  - For date-sensitive questions, it refuses as ambiguous and asks the user/caseworker to provide the claim or change date.
 
 ---
 
-## Quick Start & Evaluation Guide
+## Requirements
+
+- Python 3.10 or newer
+- No third-party packages are required
+- No vector database is required; retrieval is an in-memory clause-aware TF-IDF index
+- No API key is required for the deterministic CLI
+- Optional `GEMINI_API_KEY` may be placed in a local `.env` or environment, but it is not used as the evidence authority
+
+## Installation
+
+```powershell
+git clone <repository-url>
+cd Cloud_Brite_Grounded_RAG
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+
+Copy `.env.example` to `.env` only if an optional API integration is being tested. Never commit `.env`.
+
+## Ingestion and Running
+
+There is no separate database build step. The CLI parses both files in `corpus/` at startup and preserves clause metadata.
+
+```powershell
+python src/main.py
+python src/main.py "What is the monthly earnings disregard?" --date 2026-04-01
+```
+
+Use `--verbose` to display indexing details. A claim date can also be included in the question.
 
 ### 1. Run WITH a Specific Claim Date
 
@@ -60,31 +89,23 @@ EXPLICIT CLAUSE CITATIONS & COSINE SIMILARITY SCORES:
 
 ---
 
-### 2. Run WITHOUT a Claim Date (Unspecified Date)
+### 2. Run WITHOUT a Claim Date (Date-Sensitive Questions)
 
 Omit the date flag and date text from the query:
 ```bash
 python src/main.py "What is the monthly earnings disregard?"
 ```
 
-#### Sample Output (WITHOUT Date / Unspecified):
+#### Expected Output (WITHOUT Date / Unspecified):
 ```text
 ===========================================================================
 QUERY: What is the monthly earnings disregard?
-APPLICABLE CLAIM DATE: UNSPECIFIED (Presenting Both Pre- and Post-1 March 2026 Policy Rules)
+APPLICABLE CLAIM DATE: UNSPECIFIED
 ===========================================================================
 
-The applicable monthly earnings disregard depends on the date of determination:
-• For claims/determinations before 1 March 2026, the disregard is $120 per month [§6.4.1(a)].
-• For claims/determinations on or after 1 March 2026, the disregard is $175 per month under Amendment No. 2026-01 §1.1.
+[REFUSAL: Ambiguous Query / Missing Fact Details]
 
----------------------------------------------------------------------------
-DETAILED POLICY PROVISIONS FOR BOTH DATES:
-
-• Option A: Before 1 March 2026: $120 per month disregard [§6.4.1(a)].
-• Option B: On or after 1 March 2026: $175 per month disregard [§6.4.1(a) as amended by Amendment No. 2026-01 §1.1].
-
--> Note: Please specify the claim date to apply the correct disregard.
+The question is date-sensitive. Please provide the claim, determination, or change date so the applicable policy version can be selected.
 
 ---------------------------------------------------------------------------
 EXPLICIT CLAUSE CITATIONS & COSINE SIMILARITY SCORES:
@@ -106,23 +127,23 @@ python src/main.py
 Question > What is the monthly housing support allowance?
 Claim Date (YYYY-MM-DD or Month YYYY e.g. 2026-02-01, press Enter if unknown) > 2026-04-01
 ```
-*(Pressing `Enter` at the date prompt runs in Unspecified/Dual-Temporal mode).*
+*(Pressing `Enter` at the date prompt refuses date-sensitive determinations rather than guessing.)*
 
 ---
 
 ## Evaluation & Test Suite
 
-### Run Automated Unit Tests (26 Tests)
+### Run Automated Unit Tests
 ```bash
 python -m unittest discover -s tests
 ```
 
-### Run Benchmark Evaluation Report
+### Run Ten-Question Evaluation Report
 ```bash
-# Evaluate top 20 benchmark queries
+# Evaluate the first 20 benchmark queries, including the ten-question core set
 python tests/test_evaluation.py --report
 
-# Evaluate complete benchmark dataset
+# Evaluate the complete benchmark dataset
 python tests/test_evaluation.py --full
 ```
 
@@ -158,6 +179,7 @@ python tests/test_evaluation.py --full
 │   ├── retriever.py             # TF-IDF candidate retriever & date extractor
 │   ├── verifier.py              # Clause verifier, contradiction & gap detector
 │   ├── generator.py             # Grounded answer generator & refusal handler
+│   ├── citation_validator.py     # Corpus/evidence citation validation
 │   ├── llm_client.py            # LLM client integration
 │   └── main.py                  # CLI entrypoint for querying the system
 ├── tests/

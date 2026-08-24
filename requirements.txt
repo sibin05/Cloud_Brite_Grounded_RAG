@@ -1,2 +1,2 @@
-# Dependencies for Grounded Answer RAG System
-# (Will be populated in subsequent phases as embedding models or frameworks are selected)
+# The implementation uses only the Python standard library.
+# Python 3.10 or newer is required.

@@ -49,7 +49,7 @@ def main():
     # 2. Initialize Pipeline Components
     retriever = ClauseRetriever(chunks)
     verifier = ClauseVerifier()
-    generator = GroundedAnswerGenerator()
+    generator = GroundedAnswerGenerator(corpus_chunks=chunks)
     
     if args.verbose:
         print("[3/3] System ready.")

@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 from src.loader import load_policy_manual
 
 
-def parse_chunks(raw_text: str, default_effective_date: str = "2025-12-31") -> List[Dict[str, Any]]:
+def parse_chunks(raw_text: str, default_effective_date: str = "2025-12-31", source_document: str = "policy-manual.md") -> List[Dict[str, Any]]:
     """
     Parses the raw Markdown text of a policy manual or amendment into structured chunks.
     
@@ -49,7 +49,8 @@ def parse_chunks(raw_text: str, default_effective_date: str = "2025-12-31") -> L
                 "text": full_text,
                 "part": current_part,
                 "heading": current_heading,
-                "effective_date": default_effective_date
+                "effective_date": default_effective_date,
+                "source_document": source_document
             })
             current_clause_id = None
             current_text_lines = []
@@ -90,17 +91,19 @@ def load_and_parse_all_corpus(corpus_dir: str = "corpus") -> List[Dict[str, Any]
     tagged with their respective effective dates.
     """
     all_chunks = []
+    if not os.path.isabs(corpus_dir):
+        corpus_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", corpus_dir))
     
     base_manual_path = os.path.join(corpus_dir, "policy-manual.md")
     if os.path.exists(base_manual_path):
         base_text = load_policy_manual(base_manual_path)
-        base_chunks = parse_chunks(base_text, default_effective_date="2025-12-31")
+        base_chunks = parse_chunks(base_text, default_effective_date="2025-12-31", source_document="policy-manual.md")
         all_chunks.extend(base_chunks)
 
     amendment_path = os.path.join(corpus_dir, "Amendment No. 2026-01.md")
     if os.path.exists(amendment_path):
         amendment_text = load_policy_manual(amendment_path)
-        amendment_chunks = parse_chunks(amendment_text, default_effective_date="2026-03-01")
+        amendment_chunks = parse_chunks(amendment_text, default_effective_date="2026-03-01", source_document="Amendment No. 2026-01.md")
         all_chunks.extend(amendment_chunks)
 
     return all_chunks
